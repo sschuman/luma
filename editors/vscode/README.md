@@ -17,7 +17,7 @@ Restart or reload VS Code, then open a `.luma` file. To uninstall it, use the
 Extensions view in VS Code or run:
 
 ```sh
-code --uninstall-extension sschuman.luma-language
+code --uninstall-extension sschuman.luma-lang-vscode
 ```
 
 The extension is not yet published to the Visual Studio Marketplace.
@@ -42,3 +42,8 @@ repository.
 
 The workflow publishes the version in `package.json`. For later releases,
 increment that version and push the change before running the workflow again.
+After publication, install it with:
+
+```sh
+code --install-extension sschuman.luma-lang-vscode
+```

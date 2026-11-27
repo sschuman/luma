@@ -1,5 +1,5 @@
 {
-  "name": "luma-language",
+  "name": "luma-lang-vscode",
   "displayName": "Luma Language Support",
   "description": "Syntax highlighting and language configuration for Luma.",
   "version": "0.1.0",
