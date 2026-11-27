@@ -718,7 +718,7 @@ if is_negative(-1):
     }
 
     #[test]
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn builds_a_standalone_native_executable() {
         use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};
