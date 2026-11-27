@@ -4,6 +4,9 @@ Luma 1.0 is a Python-inspired programming language implemented in Rust. Its byte
 
 See [LANGUAGE.md](LANGUAGE.md) for the versioned language specification. Luma is MIT-licensed.
 
+New users can start with the [beginner tutorial](TUTORIAL.md). A source
+extension for VS Code is available in [editors/vscode](editors/vscode/README.md).
+
 ## Install
 
 The published Rust package is named `luma-lang`; it installs the `luma` executable:

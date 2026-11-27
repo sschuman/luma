@@ -1,0 +1,39 @@
+from math import sqrt
+from text import upper, len
+
+let name = "Ada"
+let age: number = 36
+let is_learning: bool = true
+
+print("Hello, " + name)
+print(age + 1)
+
+if is_learning:
+    print("Learning Luma")
+
+let score = 82
+if score >= 90:
+    print("Excellent")
+elif score >= 60:
+    print("Passed")
+else:
+    print("Keep practicing")
+
+let countdown = 3
+while countdown > 0:
+    print(countdown)
+    countdown = countdown - 1
+
+def square(value: number) -> number:
+    return value * value
+
+print(square(5))
+print(upper("hello"))
+print(len("Luma"))
+
+def distance(x1: number, y1: number, x2: number, y2: number) -> number:
+    let dx = x2 - x1
+    let dy = y2 - y1
+    return sqrt(dx * dx + dy * dy)
+
+print(distance(0, 0, 3, 4))

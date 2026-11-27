@@ -1,0 +1,111 @@
+{
+  "name": "Luma",
+  "scopeName": "source.luma",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#function-definition"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#booleans"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#modules"
+    },
+    {
+      "include": "#function-calls"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.luma",
+          "match": "(#|//).*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.luma",
+      "begin": "\"",
+      "end": "(?<!\\\\)\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.luma",
+          "match": "\\\\(?:[nrt\"\\\\])"
+        },
+        {
+          "name": "invalid.illegal.escape.luma",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "function-definition": {
+      "match": "\\b(def|fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.function.luma"
+        },
+        "2": {
+          "name": "entity.name.function.luma"
+        }
+      }
+    },
+    "keywords": {
+      "name": "keyword.control.luma",
+      "match": "\\b(?:def|fn|let|import|from|if|elif|else|while|return|print|not)\\b"
+    },
+    "booleans": {
+      "name": "constant.language.boolean.luma",
+      "match": "\\b(?:true|True|false|False)\\b"
+    },
+    "types": {
+      "name": "storage.type.luma",
+      "match": "\\b(?:number|bool|string|unit|float|int|boolean|str|none)\\b"
+    },
+    "numbers": {
+      "name": "constant.numeric.luma",
+      "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
+    },
+    "modules": {
+      "name": "support.namespace.luma",
+      "match": "\\b(?:math|text)\\b(?=\\s*\\.)"
+    },
+    "function-calls": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.luma"
+        }
+      }
+    },
+    "operators": {
+      "name": "keyword.operator.luma",
+      "match": "(?:==|!=|<=|>=|->|[=<>+*/!-])"
+    },
+    "punctuation": {
+      "name": "punctuation.separator.luma",
+      "match": "[():,.]"
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "name": "luma-language",
+  "displayName": "Luma Language Support",
+  "description": "Syntax highlighting and language configuration for Luma.",
+  "version": "0.1.0",
+  "publisher": "sschuman",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "luma",
+    "language"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sschuman/luma.git"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "language-configuration.json",
+    "syntaxes/**"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "luma",
+        "aliases": [
+          "Luma",
+          "luma"
+        ],
+        "extensions": [
+          ".luma"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "luma",
+        "scopeName": "source.luma",
+        "path": "./syntaxes/luma.tmLanguage.json"
+      }
+    ]
+  }
+}
