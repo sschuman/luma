@@ -2,6 +2,10 @@
 
 Luma 1.0 is a Python-inspired programming language implemented in Rust. Its bytecode VM is the stable execution model and is supported on Linux, macOS, and Windows. Native JIT and standalone compilation are experimental and are not covered by the 1.x compatibility guarantee.
 
+## Python, Luma, and Rust
+
+Python inspired Luma's indentation-based syntax and familiar constructs, but Luma has its own grammar, semantics, type checker, and runtime; it is not a Python implementation or drop-in replacement. Luma is the language you write and run. Rust is used to implement Luma's lexer, parser, type checker, and VM—Luma is neither a Rust dialect nor transpiled to Rust, and it does not inherit Rust's ownership and borrowing rules.
+
 See [LANGUAGE.md](LANGUAGE.md) for the versioned language specification. Luma is MIT-licensed.
 
 New users can start with the [beginner tutorial](TUTORIAL.md). A source

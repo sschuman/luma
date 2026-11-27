@@ -32,6 +32,28 @@ luma hello.luma
 Luma also has a REPL. Run `luma` without a file, enter a statement such as
 `print("Hello!")`, and type `exit` to leave.
 
+## Syntax at a glance
+
+Luma separates statements with newlines. A colon starts a block, and
+indentation (spaces, not braces or tabs) marks the block's body:
+
+```luma
+# Comments can also start with //
+let count: number = 2
+
+def double(value: number) -> number:
+    if value > 0:
+        return value * 2
+    else:
+        return 0
+
+print(double(count))
+```
+
+This prints `4`. The `: number` and `-> number` annotations are optional when
+Luma can infer the types. Strings use double quotes; supported escapes include
+`\n`, `\t`, `\"`, and `\\`. Unknown escapes are errors.
+
 ## Values and variables
 
 Luma has numbers, strings, booleans, and the `unit` return value. Numbers are
