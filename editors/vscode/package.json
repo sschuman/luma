@@ -1,7 +1,7 @@
 {
   "name": "luma-lang-vscode",
-  "displayName": "Luma Language Support",
-  "description": "Syntax highlighting and language configuration for Luma.",
+  "displayName": "Luma Syntax Highlighting (luma-lang)",
+  "description": "Syntax highlighting for the Luma language from sschuman/luma.",
   "version": "0.1.0",
   "publisher": "sschuman",
   "engines": {
