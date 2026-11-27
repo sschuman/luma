@@ -21,3 +21,24 @@ code --uninstall-extension sschuman.luma-language
 ```
 
 The extension is not yet published to the Visual Studio Marketplace.
+
+## Publish to the Marketplace
+
+Publishing uses GitHub Actions OIDC; no Marketplace token is stored in the
+repository.
+
+1. Sign in at [Marketplace publisher management](https://marketplace.visualstudio.com/manage)
+   and create a publisher with the ID `sschuman`. This must match `publisher`
+   in `package.json`. If that ID is unavailable, choose another ID and update
+   `package.json` before continuing.
+2. In that publisher's **Trusted Publishing** settings, create a policy with:
+   - **Policy name:** `Luma GitHub Actions`
+   - **Repository owner:** `sschuman`
+   - **Repository:** `luma`
+   - **Workflow:** `publish-vscode.yml`
+   - **Environment:** leave blank
+3. In the GitHub repository, open **Actions → Publish VS Code extension** and
+   choose **Run workflow** on `master`.
+
+The workflow publishes the version in `package.json`. For later releases,
+increment that version and push the change before running the workflow again.
