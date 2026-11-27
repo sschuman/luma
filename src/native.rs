@@ -95,6 +95,9 @@ pub fn build(statements: &[Statement], output: &Path) -> Result<(), String> {
     flags
         .set("opt_level", "speed")
         .map_err(|error| format!("could not configure native optimizer: {error}"))?;
+    flags
+        .set("is_pic", "true")
+        .map_err(|error| format!("could not configure position-independent code: {error}"))?;
     let isa_builder =
         cranelift_native::builder().map_err(|error| format!("unsupported host target: {error}"))?;
     let isa = isa_builder

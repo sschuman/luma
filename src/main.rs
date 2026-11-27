@@ -16,6 +16,22 @@ use std::time::Instant;
 use bytecode::{Vm, compile};
 use parser::Parser;
 
+const USAGE: &str = "\
+Usage:
+  luma [OPTIONS] <file.luma>
+  luma --native <file.luma>
+  luma --build <file.luma> <output>
+  luma --bench <file.luma> [iterations]
+  luma
+
+Options:
+  -h, --help       Show this help
+  -V, --version    Show the Luma version
+      --native     Run supported code with the experimental native JIT
+      --build      Build a standalone Unix executable (requires cc)
+      --bench      Compare VM and native execution
+";
+
 #[cfg(test)]
 fn run(source: &str) -> Result<(), String> {
     let mut vm = Vm::new();
@@ -223,6 +239,15 @@ fn main() {
         return;
     };
 
+    if matches!(first_arg.as_str(), "-h" | "--help") {
+        println!("{USAGE}");
+        return;
+    }
+    if matches!(first_arg.as_str(), "-V" | "--version") {
+        println!("luma {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+
     if first_arg == "--build" {
         let Some(input) = args.next() else {
             eprintln!("usage: luma --build <file.luma> <output>");
@@ -272,14 +297,25 @@ fn main() {
         return;
     }
 
-    let (path, native_mode) = if first_arg == "--native" {
-        let Some(path) = args.next() else {
-            eprintln!("usage: luma --native <file.luma>");
-            std::process::exit(2);
-        };
-        (path, true)
+    if first_arg.starts_with('-') && first_arg != "--native" {
+        eprintln!("error: unknown option '{first_arg}'\n\n{USAGE}");
+        std::process::exit(2);
+    }
+    let native_mode = first_arg == "--native";
+    let path = if native_mode {
+        match args.next() {
+            Some(path) => path,
+            None => {
+                eprintln!("error: --native requires an input file\n\n{USAGE}");
+                std::process::exit(2);
+            }
+        }
     } else {
-        (first_arg, false)
+        first_arg
+    };
+    if args.next().is_some() {
+        eprintln!("error: unexpected extra argument\n\n{USAGE}");
+        std::process::exit(2);
     };
 
     let result = with_source_file(&path, |source_path, source| {
@@ -298,6 +334,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lexer::Lexer;
 
     #[test]
     fn executes_functions_and_control_flow() {
@@ -316,6 +353,30 @@ result = fib(10)
         assert!(matches!(
             vm.get_global("result"),
             Ok(bytecode::Value::Number(55.0))
+        ));
+    }
+
+    #[test]
+    fn binds_functions_at_block_entry_for_forward_calls_and_recursion() {
+        let source = r#"result = even(4)
+def even(n: number) -> bool:
+    if n == 0:
+        return True
+    return odd(n - 1)
+def odd(n: number) -> bool:
+    if n == 0:
+        return False
+    return even(n - 1)
+"#;
+        let mut parser = Parser::new(source).unwrap();
+        let statements = parser.parse().unwrap();
+        let mut checker = typechecker::TypeChecker::new();
+        checker.check(&statements).unwrap();
+        let mut vm = Vm::new();
+        vm.execute(&compile(&statements)).unwrap();
+        assert!(matches!(
+            vm.get_global("result"),
+            Ok(bytecode::Value::Boolean(true))
         ));
     }
 
@@ -514,6 +575,15 @@ same_builtin = abs == math.abs
     }
 
     #[test]
+    fn rejects_unknown_string_escapes_and_physical_newlines() {
+        let unknown_escape = Lexer::new("\"bad\\q\"").next_token().unwrap_err();
+        assert!(unknown_escape.contains("unknown escape sequence"));
+
+        let multiline = Lexer::new("\"first\nsecond\"").next_token().unwrap_err();
+        assert_eq!(multiline, "1:7: newline in string literal");
+    }
+
+    #[test]
     fn reports_parser_errors_with_line_and_column() {
         let source = "value =\n";
         let mut parser = Parser::new(source).unwrap();
@@ -561,13 +631,25 @@ same_builtin = abs == math.abs
         let module_path = directory.join("broken.luma");
         let main_path = directory.join("main.luma");
         std::fs::write(&main_path, "import broken\n").unwrap();
+        std::fs::write(&module_path, "value = ghost.name\n").unwrap();
+        let canonical_module_path = module_path.canonicalize().unwrap();
+        let resolver_error = with_source_file(main_path.to_str().unwrap(), |path, source| {
+            run_file(path, source)
+        })
+        .unwrap_err();
+        assert_eq!(
+            resolver_error,
+            format!(
+                "{}:1:1: undefined module 'ghost'",
+                canonical_module_path.display()
+            )
+        );
 
         std::fs::write(&module_path, "value: number = \"wrong\"\n").unwrap();
         let type_error = with_source_file(main_path.to_str().unwrap(), |path, source| {
             run_file(path, source)
         })
         .unwrap_err();
-        let canonical_module_path = module_path.canonicalize().unwrap();
         assert_eq!(
             type_error,
             format!(
@@ -718,7 +800,7 @@ if is_negative(-1):
     }
 
     #[test]
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn builds_a_standalone_native_executable() {
         use std::process::Command;
         use std::time::{SystemTime, UNIX_EPOCH};

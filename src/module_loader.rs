@@ -54,8 +54,9 @@ impl ModuleLoader {
                         aliases.insert(module.clone(), None);
                         imports.push(wrap(location, Statement::Import(module)));
                     } else {
-                        let (module_prefix, module_statements) =
-                            self.load_module(&module, parent)?;
+                        let (module_prefix, module_statements) = self
+                            .load_module(&module, parent)
+                            .map_err(|error| format_at(location.as_ref(), error))?;
                         aliases.insert(module, Some(module_prefix));
                         imports.extend(module_statements);
                     }
@@ -82,8 +83,9 @@ impl ModuleLoader {
                             imports.push(wrap(location, Statement::FromImport(module, names)));
                         }
                     } else {
-                        let (module_prefix, module_statements) =
-                            self.load_module(&module, parent)?;
+                        let (module_prefix, module_statements) = self
+                            .load_module(&module, parent)
+                            .map_err(|error| format_at(location.as_ref(), error))?;
                         imports.extend(module_statements);
                         imports.extend(names.into_iter().map(|name| {
                             let imported = Expr::Identifier(prefix_name(&module_prefix, &name));
@@ -99,14 +101,15 @@ impl ModuleLoader {
                         line: 1,
                         column: 1,
                     });
-                    return Err(format!(
-                        "{}:{}: imports must appear before other statements",
-                        location.line, location.column
-                    ));
+                    return Err(
+                        location.format_error("imports must appear before other statements")
+                    );
                 }
                 statement => {
                     saw_body = true;
-                    let statement = self.rewrite_statement(statement, prefix, &aliases)?;
+                    let statement = self
+                        .rewrite_statement(statement, prefix, &aliases)
+                        .map_err(|error| format_at(location.as_ref(), error))?;
                     body.push(wrap(location, statement));
                 }
             }
@@ -318,4 +321,29 @@ fn wrap(location: Option<crate::ast::SourceLocation>, statement: Statement) -> S
         Some(location) => Statement::Located(location, Box::new(statement)),
         None => statement,
     }
+}
+
+fn format_at(location: Option<&crate::ast::SourceLocation>, error: String) -> String {
+    if has_source_path_diagnostic(&error) {
+        return error;
+    }
+    match location {
+        Some(location) => location.format_error(&error),
+        None => error,
+    }
+}
+
+fn has_source_path_diagnostic(error: &str) -> bool {
+    let Some((location, _)) = error.split_once(": ") else {
+        return false;
+    };
+    let Some((path_and_line, column)) = location.rsplit_once(':') else {
+        return false;
+    };
+    let Some((path, line)) = path_and_line.rsplit_once(':') else {
+        return false;
+    };
+    (path.contains('/') || path.contains('\\'))
+        && line.parse::<usize>().is_ok()
+        && column.parse::<usize>().is_ok()
 }

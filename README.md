@@ -1,77 +1,64 @@
 # Luma
 
-Luma is a work-in-progress general-purpose programming language implemented in Rust. Programs can run on a stack-based bytecode VM or compile to native code with Cranelift.
+Luma 1.0 is a Python-inspired programming language implemented in Rust. Its bytecode VM is the stable execution model and is supported on Linux, macOS, and Windows. Native JIT and standalone compilation are experimental and are not covered by the 1.x compatibility guarantee.
 
-See [LANGUAGE.md](LANGUAGE.md) for the draft language specification.
+See [LANGUAGE.md](LANGUAGE.md) for the versioned language specification. Luma is MIT-licensed.
 
-## Run a program
+## Install
 
-```sh
-cargo run -- examples/hello.luma
-```
-
-Local modules can be imported from adjacent `.luma` files:
+The published Rust package is named `luma-lang`; it installs the `luma` executable:
 
 ```sh
-cargo run -- examples/modules/main.luma
+cargo install luma-lang --locked
 ```
 
-JIT-compile and execute the supported statically typed subset as native machine code:
+To build and install from a source checkout, use Rust 1.97 or newer:
 
 ```sh
-cargo run -- --native examples/hello.luma
+git clone https://github.com/sschuman/luma.git
+cd luma
+cargo install --path . --locked
 ```
 
-Build a standalone executable for the host:
+## Run
 
 ```sh
-cargo run -- --build examples/hello.luma ./hello
-./hello
+luma --help
+luma --version
+luma examples/hello.luma
 ```
 
-Both native modes are experimental and currently support explicitly typed number/bool function parameters and returns, numeric printing, and arithmetic/control flow. They reject unsupported constructs; the regular VM also handles strings, closures, and unannotated function signatures. Standalone builds use the system `cc` linker and target the current host.
+Running `luma` without arguments starts the REPL; enter `exit` to leave it.
 
-Compare repeated VM and native execution on a print-free workload. Use a release build for representative Rust-side timings:
+Local modules are single `.luma` files beside the importing file:
 
 ```sh
-cargo run --release -- --bench examples/fib_benchmark.luma 5
+luma examples/modules/main.luma
 ```
 
-The report separates native JIT compilation from execution; it excludes parsing and type checking.
+The `math` and `text` standard modules are available without local files. Module rules and current limitations are specified in [LANGUAGE.md](LANGUAGE.md).
 
-## Language v0.3
+## Experimental native modes
 
-Luma uses Python-like indentation and currently supports:
+`--native` JIT-compiles the supported typed subset for the host: explicitly typed numeric/boolean functions, numeric output, and arithmetic/control flow. `--build` creates a standalone host executable and requires a system C compiler; standalone builds are supported on Unix hosts. Both modes reject imports and unsupported language features. Luma does not promise Rust-equivalent performance.
 
-- Numeric, string, and boolean literals
-- Variable assignment
-- Inferred local variable types and optional function/variable annotations
-- Arithmetic and comparison operators
-- `if`/`elif`/`else` and `while`
-- `def` functions and `return`
-- `print(...)`
-- `import` and `from ... import ...` for the built-in `math` and `text` modules
+The benchmark mode compares repeated VM and native execution on a print-free workload. Use a release build for representative timings; compilation time is reported separately from native execution:
 
-The `math` module provides `abs`, `sqrt`, `floor`, and `ceil`. The `text` module provides `len` (Unicode scalar count), `upper`, and `lower`. Local imports resolve `<module>.luma` beside the importing file; imports must precede other statements. Nested module paths and package directories are not supported yet. The native backend does not support imports.
-
-The bytecode VM and gradual type checker are the stable-runtime target; native compilation remains experimental. Luma does not guarantee Rust-equivalent performance. Unannotated function parameters remain dynamically typed.
-
-Example:
-
-```luma
-def fib(n: number) -> number:
-    if n < 2:
-        return n
-    return fib(n - 1) + fib(n - 2)
-
-print(fib(10))
+```sh
+luma --bench examples/fib_benchmark.luma 5
 ```
 
-Annotated functions are checked before execution:
+## Development
 
-```luma
-def add(a: number, b: number) -> number:
-    return a + b
+Luma uses Rust edition 2024 and requires Rust 1.97 or newer. From the repository root, run:
 
-result: number = add(2, 3)
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+cargo package --locked
 ```
+
+GitHub Actions runs these checks on Linux, macOS, and Windows.
+
+Maintainer release steps are documented in [RELEASING.md](RELEASING.md).

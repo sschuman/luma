@@ -1,13 +1,18 @@
 [package]
-name = "luma"
-version = "0.1.0"
+name = "luma-lang"
+version = "1.0.0"
 edition = "2024"
-description = "A Python-inspired language with a bytecode VM and Cranelift native compilation"
+rust-version = "1.97"
+description = "A Python-inspired language with a stable bytecode VM and experimental native compilation"
 license = "MIT"
 repository = "https://github.com/sschuman/luma"
 readme = "README.md"
 keywords = ["programming-language", "interpreter", "compiler", "jit"]
 categories = ["compilers", "command-line-utilities"]
+
+[[bin]]
+name = "luma"
+path = "src/main.rs"
 
 [dependencies]
 cranelift-codegen = "0.138.0"

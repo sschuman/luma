@@ -159,8 +159,47 @@ impl Compiler {
 
     fn compile_statements(&mut self, statements: &[Statement]) {
         for statement in statements {
-            self.compile_statement(statement);
+            let (location, statement) = match statement {
+                Statement::Located(location, statement) => (Some(location), statement.kind()),
+                statement => (None, statement.kind()),
+            };
+            if let Statement::Function(name, parameters, _, body) = statement {
+                if let Some(location) = location {
+                    self.emit(Instruction::SetLocation(location.clone()));
+                }
+                self.compile_function(name, parameters, body);
+            }
         }
+
+        for statement in statements {
+            if !matches!(statement.kind(), Statement::Function(..)) {
+                self.compile_statement(statement);
+            }
+        }
+    }
+
+    fn compile_function(
+        &mut self,
+        name: &str,
+        parameters: &[crate::ast::Parameter],
+        body: &[Statement],
+    ) {
+        let mut function = Compiler::new(
+            name.to_string(),
+            parameters
+                .iter()
+                .map(|parameter| parameter.name.clone())
+                .collect(),
+        );
+        function.compile_statements(body);
+        function.emit(Instruction::Constant(Value::Unit));
+        function.emit(Instruction::Return);
+        self.emit(Instruction::Closure(Rc::new(FunctionCode {
+            name: function.name,
+            params: function.params,
+            instructions: function.instructions,
+        })));
+        self.emit(Instruction::Declare(name.to_string()));
     }
 
     fn compile_statement(&mut self, statement: &Statement) {
@@ -217,22 +256,7 @@ impl Compiler {
                 self.patch_jump(exit_jump);
             }
             Statement::Function(name, params, _, body) => {
-                let mut function = Compiler::new(
-                    name.clone(),
-                    params
-                        .iter()
-                        .map(|parameter| parameter.name.clone())
-                        .collect(),
-                );
-                function.compile_statements(body);
-                function.emit(Instruction::Constant(Value::Unit));
-                function.emit(Instruction::Return);
-                self.emit(Instruction::Closure(Rc::new(FunctionCode {
-                    name: function.name,
-                    params: function.params,
-                    instructions: function.instructions,
-                })));
-                self.emit(Instruction::Declare(name.clone()));
+                self.compile_function(name, params, body);
             }
             Statement::Return(expression) => {
                 self.compile_expression(expression);

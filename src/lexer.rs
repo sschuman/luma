@@ -313,8 +313,13 @@ impl Lexer {
                         't' => '\t',
                         '"' => '"',
                         '\\' => '\\',
-                        other => other,
+                        _ => {
+                            return Err(self.error_at(self.position - 1, "unknown escape sequence"));
+                        }
                     });
+                }
+                '\n' => {
+                    return Err(self.error_at(self.position - 1, "newline in string literal"));
                 }
                 _ => value.push(ch),
             }
