@@ -1,0 +1,5 @@
+import greetings
+from greetings import greet
+
+print(greetings.greet("Luma"))
+print(greet("world"))

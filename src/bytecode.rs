@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::ast::{BinaryOp, Expr, Statement, UnaryOp, Value as AstValue};
+use crate::ast::{BinaryOp, Expr, SourceLocation, Statement, UnaryOp, Value as AstValue};
 
 type Env = Rc<RefCell<Environment>>;
 
@@ -13,6 +13,19 @@ pub enum Value {
     String(String),
     Unit,
     Function(Rc<Closure>),
+    Module(String),
+    BuiltinFunction(BuiltinFunction),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuiltinFunction {
+    Abs,
+    Sqrt,
+    Floor,
+    Ceil,
+    TextLen,
+    Upper,
+    Lower,
 }
 
 impl Value {
@@ -30,6 +43,9 @@ impl Value {
             (Value::Boolean(a), Value::Boolean(b)) => a == b,
             (Value::String(a), Value::String(b)) => a == b,
             (Value::Unit, Value::Unit) => true,
+            (Value::Function(a), Value::Function(b)) => Rc::ptr_eq(a, b),
+            (Value::Module(a), Value::Module(b)) => a == b,
+            (Value::BuiltinFunction(a), Value::BuiltinFunction(b)) => a == b,
             _ => false,
         }
     }
@@ -41,7 +57,8 @@ impl Value {
             Value::Boolean(value) => value.to_string(),
             Value::String(value) => value.clone(),
             Value::Unit => "unit".to_string(),
-            Value::Function(_) => "<function>".to_string(),
+            Value::Function(_) | Value::BuiltinFunction(_) => "<function>".to_string(),
+            Value::Module(name) => format!("<module {name}>"),
         }
     }
 }
@@ -80,6 +97,9 @@ enum Instruction {
     Greater,
     GreaterEqual,
     Print,
+    SetLocation(SourceLocation),
+    LoadModule(String),
+    GetMember(String),
     Jump(usize),
     JumpIfFalse(usize),
     Closure(Rc<FunctionCode>),
@@ -145,6 +165,21 @@ impl Compiler {
 
     fn compile_statement(&mut self, statement: &Statement) {
         match statement {
+            Statement::Located(location, statement) => {
+                self.emit(Instruction::SetLocation(location.clone()));
+                self.compile_statement(statement);
+            }
+            Statement::Import(module) => {
+                self.emit(Instruction::LoadModule(module.clone()));
+                self.emit(Instruction::Declare(module.clone()));
+            }
+            Statement::FromImport(module, names) => {
+                for name in names {
+                    self.emit(Instruction::LoadModule(module.clone()));
+                    self.emit(Instruction::GetMember(name.clone()));
+                    self.emit(Instruction::Declare(name.clone()));
+                }
+            }
             Statement::Let(name, _, initializer) => {
                 self.compile_expression(initializer);
                 self.emit(Instruction::Declare(name.clone()));
@@ -258,6 +293,10 @@ impl Compiler {
                 }
                 self.emit(Instruction::Call(arguments.len()));
             }
+            Expr::Member(object, name) => {
+                self.compile_expression(object);
+                self.emit(Instruction::GetMember(name.clone()));
+            }
         }
     }
 }
@@ -329,18 +368,25 @@ impl Environment {
 
 pub struct Vm {
     global: Env,
+    current_location: Option<SourceLocation>,
 }
 
 impl Vm {
     pub fn new() -> Self {
         Self {
             global: Environment::root(),
+            current_location: None,
         }
     }
 
     pub fn execute(&mut self, chunk: &Chunk) -> Result<(), String> {
+        self.current_location = None;
         self.run(Rc::clone(&chunk.code), Rc::clone(&self.global), true)
             .map(|_| ())
+            .map_err(|error| match &self.current_location {
+                Some(location) => location.format_error(&error),
+                None => error,
+            })
     }
 
     #[cfg(test)]
@@ -414,6 +460,12 @@ impl Vm {
                 Instruction::Greater => compare_numbers(&mut stack, |a, b| a > b)?,
                 Instruction::GreaterEqual => compare_numbers(&mut stack, |a, b| a >= b)?,
                 Instruction::Print => println!("{}", pop(&mut stack)?.display()),
+                Instruction::SetLocation(location) => self.current_location = Some(location),
+                Instruction::LoadModule(name) => stack.push(Value::Module(name)),
+                Instruction::GetMember(name) => {
+                    let module = pop(&mut stack)?;
+                    stack.push(module_member(module, &name)?);
+                }
                 Instruction::Jump(target) => ip = target,
                 Instruction::JumpIfFalse(target) => {
                     if !pop(&mut stack)?.truthy() {
@@ -436,6 +488,9 @@ impl Vm {
                     match callee {
                         Value::Function(function) => {
                             stack.push(self.call(function, arguments)?);
+                        }
+                        Value::BuiltinFunction(function) => {
+                            stack.push(call_builtin(function, arguments)?);
                         }
                         _ => return Err("attempted to call a non-function".to_string()),
                     }
@@ -467,6 +522,47 @@ impl Vm {
             Environment::declare(&environment, name, value);
         }
         self.run(Rc::clone(&function.code), environment, false)
+    }
+}
+
+fn module_member(module: Value, name: &str) -> Result<Value, String> {
+    let Value::Module(module) = module else {
+        return Err("member access requires a module".to_string());
+    };
+    let function = match (module.as_str(), name) {
+        ("math", "abs") => BuiltinFunction::Abs,
+        ("math", "sqrt") => BuiltinFunction::Sqrt,
+        ("math", "floor") => BuiltinFunction::Floor,
+        ("math", "ceil") => BuiltinFunction::Ceil,
+        ("text", "len") => BuiltinFunction::TextLen,
+        ("text", "upper") => BuiltinFunction::Upper,
+        ("text", "lower") => BuiltinFunction::Lower,
+        _ => return Err(format!("module '{module}' has no member '{name}'")),
+    };
+    Ok(Value::BuiltinFunction(function))
+}
+
+fn call_builtin(function: BuiltinFunction, arguments: Vec<Value>) -> Result<Value, String> {
+    if arguments.len() != 1 {
+        return Err(format!(
+            "standard-library function expects 1 argument, got {}",
+            arguments.len()
+        ));
+    }
+    let Some(argument) = arguments.into_iter().next() else {
+        return Err("standard-library function requires 1 argument".to_string());
+    };
+    match (function, argument) {
+        (BuiltinFunction::Abs, Value::Number(value)) => Ok(Value::Number(value.abs())),
+        (BuiltinFunction::Sqrt, Value::Number(value)) => Ok(Value::Number(value.sqrt())),
+        (BuiltinFunction::Floor, Value::Number(value)) => Ok(Value::Number(value.floor())),
+        (BuiltinFunction::Ceil, Value::Number(value)) => Ok(Value::Number(value.ceil())),
+        (BuiltinFunction::TextLen, Value::String(value)) => {
+            Ok(Value::Number(value.chars().count() as f64))
+        }
+        (BuiltinFunction::Upper, Value::String(value)) => Ok(Value::String(value.to_uppercase())),
+        (BuiltinFunction::Lower, Value::String(value)) => Ok(Value::String(value.to_lowercase())),
+        _ => Err("standard-library function received an invalid argument".to_string()),
     }
 }
 

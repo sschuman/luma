@@ -131,7 +131,7 @@ fn define_program<M: Module>(
     let mut function_ids = HashMap::new();
     let mut signatures = HashMap::new();
     for statement in statements {
-        if let Statement::Function(name, params, return_type, _) = statement {
+        if let Statement::Function(name, params, return_type, _) = statement.kind() {
             let signature = function_signature(params, return_type.as_ref())?;
             let mut cranelift_signature = module.make_signature();
             cranelift_signature
@@ -164,7 +164,7 @@ fn define_program<M: Module>(
     };
 
     for statement in statements {
-        if let Statement::Function(name, params, _, body) = statement {
+        if let Statement::Function(name, params, _, body) = statement.kind() {
             define_function(
                 module,
                 program.function_ids[name],
@@ -306,7 +306,7 @@ fn define_entry<M: Module>(
     };
     let executable_statements: Vec<_> = statements
         .iter()
-        .filter(|statement| !matches!(statement, Statement::Function(_, _, _, _)))
+        .filter(|statement| !matches!(statement.kind(), Statement::Function(_, _, _, _)))
         .cloned()
         .collect();
     compiler.compile_statements(&executable_statements)?;
@@ -350,6 +350,10 @@ impl<M: Module> FunctionCompiler<'_, '_, M> {
 
     fn compile_statement(&mut self, statement: &Statement) -> Result<(), String> {
         match statement {
+            Statement::Located(_, statement) => return self.compile_statement(statement),
+            Statement::Import(_) | Statement::FromImport(_, _) => {
+                return Err("imports are not supported by the native backend".to_string());
+            }
             Statement::Let(name, _, expression) => {
                 let value = self.compile_expression(expression)?;
                 let variable = self.declare_local(name, value.ty)?;
@@ -568,6 +572,9 @@ impl<M: Module> FunctionCompiler<'_, '_, M> {
                     ty: signature.result,
                 })
             }
+            Expr::Member(_, _) => {
+                Err("module members are not supported by the native backend".to_string())
+            }
         }
     }
 
@@ -654,7 +661,8 @@ impl<M: Module> FunctionCompiler<'_, '_, M> {
 }
 
 fn statement_always_returns(statement: &Statement) -> bool {
-    match statement {
+    match statement.kind() {
+        Statement::Located(_, statement) => statement_always_returns(statement),
         Statement::Return(_) => true,
         Statement::Block(statements) => statements.iter().any(statement_always_returns),
         Statement::If(_, then_branch, Some(else_branch)) => {

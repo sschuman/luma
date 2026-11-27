@@ -1,22 +1,37 @@
-use crate::ast::{BinaryOp, Expr, Parameter, Statement, Type, UnaryOp, Value};
+use crate::ast::{BinaryOp, Expr, Parameter, SourceLocation, Statement, Type, UnaryOp, Value};
 use crate::lexer::Lexer;
 use crate::token::Token;
+use std::path::Path;
 
 pub struct Parser {
     lexer: Lexer,
     current: Token,
     next: Token,
+    current_location: (usize, usize),
+    next_location: (usize, usize),
+    source_path: Option<String>,
 }
 
 impl Parser {
     pub fn new(source: &str) -> Result<Self, String> {
+        Self::new_inner(source, None)
+    }
+
+    pub fn with_source_path(source: &str, path: &Path) -> Result<Self, String> {
+        Self::new_inner(source, Some(path.display().to_string()))
+    }
+
+    fn new_inner(source: &str, source_path: Option<String>) -> Result<Self, String> {
         let mut lexer = Lexer::new(source);
-        let current = lexer.next_token()?;
-        let next = lexer.next_token()?;
+        let (current, line, column) = lexer.next_token()?;
+        let (next, next_line, next_column) = lexer.next_token()?;
         Ok(Self {
             lexer,
             current,
             next,
+            current_location: (line, column),
+            next_location: (next_line, next_column),
+            source_path,
         })
     }
 
@@ -31,8 +46,20 @@ impl Parser {
     }
 
     fn advance(&mut self) -> Result<(), String> {
-        self.current = std::mem::replace(&mut self.next, self.lexer.next_token()?);
+        let (next, line, column) = self.lexer.next_token()?;
+        self.current = std::mem::replace(&mut self.next, next);
+        self.current_location = self.next_location;
+        self.next_location = (line, column);
         Ok(())
+    }
+
+    fn error(&self, message: &str) -> String {
+        let (line, column) = self.current_location;
+        format!("{line}:{column}: {message}")
+    }
+
+    fn error_at(&self, location: (usize, usize), message: &str) -> String {
+        format!("{}:{}: {message}", location.0, location.1)
     }
 
     fn matches(&mut self, token: Token) -> Result<bool, String> {
@@ -48,7 +75,7 @@ impl Parser {
         if self.current == token {
             self.advance()
         } else {
-            Err(message.to_string())
+            Err(self.error(message))
         }
     }
 
@@ -58,18 +85,28 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Statement, String> {
-        if matches!(self.current, Token::Identifier(_)) && self.next == Token::Colon {
-            return self.annotated_assignment();
-        }
-        match self.current {
-            Token::Let => self.let_statement(),
-            Token::Fn => self.function_statement(),
-            Token::If => self.if_statement(),
-            Token::While => self.while_statement(),
-            Token::Return => self.return_statement(),
-            Token::Print => self.print_statement(),
-            _ => self.expression_statement(),
-        }
+        let location = SourceLocation {
+            source_path: self.source_path.clone(),
+            line: self.current_location.0,
+            column: self.current_location.1,
+        };
+        let statement = if matches!(self.current, Token::Identifier(_)) && self.next == Token::Colon
+        {
+            self.annotated_assignment()?
+        } else {
+            match self.current {
+                Token::Let => self.let_statement()?,
+                Token::Fn => self.function_statement()?,
+                Token::Import => self.import_statement()?,
+                Token::From => self.parse_from_import_statement()?,
+                Token::If => self.if_statement()?,
+                Token::While => self.while_statement()?,
+                Token::Return => self.return_statement()?,
+                Token::Print => self.print_statement()?,
+                _ => self.expression_statement()?,
+            }
+        };
+        Ok(Statement::Located(location, Box::new(statement)))
     }
 
     fn let_statement(&mut self) -> Result<Statement, String> {
@@ -123,6 +160,34 @@ impl Parser {
         };
         let body = self.suite()?;
         Ok(Statement::Function(name, params, return_type, body))
+    }
+
+    fn import_statement(&mut self) -> Result<Statement, String> {
+        self.advance()?;
+        let module = self.module_name()?;
+        self.finish_line()?;
+        Ok(Statement::Import(module))
+    }
+
+    fn parse_from_import_statement(&mut self) -> Result<Statement, String> {
+        self.advance()?;
+        let module = self.module_name()?;
+        self.consume(Token::Import, "expected 'import' after module name")?;
+        let mut names = vec![self.identifier("expected imported name")?];
+        while self.matches(Token::Comma)? {
+            names.push(self.identifier("expected imported name")?);
+        }
+        self.finish_line()?;
+        Ok(Statement::FromImport(module, names))
+    }
+
+    fn module_name(&mut self) -> Result<String, String> {
+        let mut module = self.identifier("expected module name")?;
+        while self.matches(Token::Dot)? {
+            module.push('.');
+            module.push_str(&self.identifier("expected module name after '.'")?);
+        }
+        Ok(module)
     }
 
     fn if_statement(&mut self) -> Result<Statement, String> {
@@ -180,7 +245,7 @@ impl Parser {
         }
         self.consume(Token::Dedent, "expected end of indented block")?;
         if statements.is_empty() {
-            return Err("indented block cannot be empty".to_string());
+            return Err(self.error("indented block cannot be empty"));
         }
         Ok(statements)
     }
@@ -195,7 +260,7 @@ impl Parser {
         match self.current {
             Token::Newline => self.advance(),
             Token::Dedent | Token::Eof => Ok(()),
-            _ => Err("expected end of line".to_string()),
+            _ => Err(self.error("expected end of line")),
         }
     }
 
@@ -206,18 +271,19 @@ impl Parser {
                 self.advance()?;
                 Ok(name)
             }
-            _ => Err(message.to_string()),
+            _ => Err(self.error(message)),
         }
     }
 
     fn type_annotation(&mut self) -> Result<Type, String> {
+        let location = self.current_location;
         let name = self.identifier("expected type name")?;
         match name.as_str() {
             "number" | "float" | "int" => Ok(Type::Number),
             "bool" | "boolean" => Ok(Type::Boolean),
             "string" | "str" => Ok(Type::String),
             "unit" | "none" => Ok(Type::Unit),
-            _ => Err(format!("unknown type '{name}'")),
+            _ => Err(self.error_at(location, &format!("unknown type '{name}'"))),
         }
     }
 
@@ -227,12 +293,13 @@ impl Parser {
 
     fn assignment(&mut self) -> Result<Expr, String> {
         let expr = self.equality()?;
+        let assignment_location = self.current_location;
         if self.matches(Token::Equal)? {
             let value = self.assignment()?;
             if let Expr::Identifier(name) = expr {
                 return Ok(Expr::Assign(name, Box::new(value)));
             }
-            return Err("invalid assignment target".to_string());
+            return Err(self.error_at(assignment_location, "invalid assignment target"));
         }
         Ok(expr)
     }
@@ -307,18 +374,25 @@ impl Parser {
 
     fn call(&mut self) -> Result<Expr, String> {
         let mut expr = self.primary()?;
-        while self.matches(Token::LeftParen)? {
-            let mut arguments = Vec::new();
-            if self.current != Token::RightParen {
-                loop {
-                    arguments.push(self.expression()?);
-                    if !self.matches(Token::Comma)? {
-                        break;
+        loop {
+            if self.matches(Token::Dot)? {
+                let name = self.identifier("expected member name after '.'")?;
+                expr = Expr::Member(Box::new(expr), name);
+            } else if self.matches(Token::LeftParen)? {
+                let mut arguments = Vec::new();
+                if self.current != Token::RightParen {
+                    loop {
+                        arguments.push(self.expression()?);
+                        if !self.matches(Token::Comma)? {
+                            break;
+                        }
                     }
                 }
+                self.consume(Token::RightParen, "expected ')' after arguments")?;
+                expr = Expr::Call(Box::new(expr), arguments);
+            } else {
+                break;
             }
-            self.consume(Token::RightParen, "expected ')' after arguments")?;
-            expr = Expr::Call(Box::new(expr), arguments);
         }
         Ok(expr)
     }
@@ -354,7 +428,7 @@ impl Parser {
                 self.consume(Token::RightParen, "expected ')' after expression")?;
                 Ok(expr)
             }
-            _ => Err("expected expression".to_string()),
+            _ => Err(self.error("expected expression")),
         }
     }
 }

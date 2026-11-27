@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ast::{BinaryOp, Expr, Parameter, Statement, Type, UnaryOp, Value};
+use crate::ast::{BinaryOp, Expr, Parameter, SourceLocation, Statement, Type, UnaryOp, Value};
 
 #[derive(Clone)]
 struct ReturnContext {
@@ -12,6 +12,7 @@ struct ReturnContext {
 pub struct TypeChecker {
     scopes: Vec<HashMap<String, Type>>,
     returns: Vec<ReturnContext>,
+    last_location: Option<SourceLocation>,
 }
 
 impl TypeChecker {
@@ -19,19 +20,28 @@ impl TypeChecker {
         Self {
             scopes: vec![HashMap::new()],
             returns: Vec::new(),
+            last_location: None,
         }
     }
 
     pub fn check(&mut self, statements: &[Statement]) -> Result<(), String> {
         let mut candidate = self.clone();
-        candidate.check_statements(statements)?;
-        *self = candidate;
-        Ok(())
+        candidate.last_location = None;
+        match candidate.check_statements(statements) {
+            Ok(()) => {
+                *self = candidate;
+                Ok(())
+            }
+            Err(error) => match candidate.last_location {
+                Some(location) => Err(location.format_error(&error)),
+                None => Err(error),
+            },
+        }
     }
 
     fn check_statements(&mut self, statements: &[Statement]) -> Result<(), String> {
         for statement in statements {
-            if let Statement::Function(name, params, return_type, _) = statement {
+            if let Statement::Function(name, params, return_type, _) = statement.kind() {
                 let signature = Type::Function(
                     params.iter().map(parameter_type).collect(),
                     Box::new(return_type.clone().unwrap_or(Type::Unknown)),
@@ -50,7 +60,31 @@ impl TypeChecker {
     }
 
     fn check_statement(&mut self, statement: &Statement) -> Result<(), String> {
+        if let Statement::Located(location, statement) = statement {
+            self.last_location = Some(location.clone());
+            return self.check_statement(statement);
+        }
         match statement {
+            Statement::Located(..) => unreachable!("located statements are handled above"),
+            Statement::Import(module) => {
+                if !is_standard_module(module) {
+                    return Err(format!("unknown module '{module}'"));
+                }
+                self.scopes
+                    .last_mut()
+                    .unwrap()
+                    .insert(module.clone(), Type::Module(module.clone()));
+            }
+            Statement::FromImport(module, names) => {
+                if !is_standard_module(module) {
+                    return Err(format!("unknown module '{module}'"));
+                }
+                for name in names {
+                    let ty = module_member_type(module, name)
+                        .ok_or_else(|| format!("module '{module}' has no member '{name}'"))?;
+                    self.scopes.last_mut().unwrap().insert(name.clone(), ty);
+                }
+            }
             Statement::Let(name, annotation, initializer) => {
                 let actual = self.check_expression(initializer)?;
                 let ty = if let Some(expected) = annotation {
@@ -68,15 +102,38 @@ impl TypeChecker {
             Statement::If(condition, then_branch, else_branch) => {
                 let condition_type = self.check_expression(condition)?;
                 self.require_condition(&condition_type)?;
+                let before = self.scopes.clone();
+                let then_returns = statement_always_returns(then_branch);
                 self.check_statement(then_branch)?;
+                let then_scopes = self.scopes.clone();
+                self.scopes = before.clone();
                 if let Some(else_branch) = else_branch {
+                    let else_returns = statement_always_returns(else_branch);
                     self.check_statement(else_branch)?;
+                    let else_scopes = self.scopes.clone();
+                    self.scopes = match (then_returns, else_returns) {
+                        (true, false) => else_scopes,
+                        (false, true) => then_scopes,
+                        (true, true) => before,
+                        (false, false) => merge_scopes(&then_scopes, &else_scopes),
+                    };
+                } else if then_returns {
+                    self.scopes = before;
+                } else {
+                    self.scopes = merge_scopes(&then_scopes, &before);
                 }
             }
             Statement::While(condition, body) => {
                 let condition_type = self.check_expression(condition)?;
                 self.require_condition(&condition_type)?;
+                let before = self.scopes.clone();
+                let body_returns = statement_always_returns(body);
                 self.check_statement(body)?;
+                self.scopes = if body_returns {
+                    before
+                } else {
+                    merge_scopes(&before, &self.scopes)
+                };
             }
             Statement::Function(name, params, return_type, body) => {
                 self.check_function(name, params, return_type, body)?;
@@ -200,6 +257,11 @@ impl TypeChecker {
                     actual => Err(format!("cannot call a value of type {actual}")),
                 }
             }
+            Expr::Member(object, name) => match self.check_expression(object)? {
+                Type::Module(module) => module_member_type(&module, name)
+                    .ok_or_else(|| format!("module '{module}' has no member '{name}'")),
+                actual => Err(format!("cannot access member '{name}' on {actual}")),
+            },
         }
     }
 
@@ -277,6 +339,20 @@ fn parameter_type(parameter: &Parameter) -> Type {
     parameter.annotation.clone().unwrap_or(Type::Unknown)
 }
 
+fn is_standard_module(module: &str) -> bool {
+    matches!(module, "math" | "text")
+}
+
+fn module_member_type(module: &str, name: &str) -> Option<Type> {
+    let (params, result) = match (module, name) {
+        ("math", "abs" | "sqrt" | "floor" | "ceil") => (vec![Type::Number], Type::Number),
+        ("text", "len") => (vec![Type::String], Type::Number),
+        ("text", "upper" | "lower") => (vec![Type::String], Type::String),
+        _ => return None,
+    };
+    Some(Type::Function(params, Box::new(result)))
+}
+
 fn ensure_compatible(expected: &Type, actual: &Type, context: &str) -> Result<(), String> {
     if expected == actual || *expected == Type::Unknown || *actual == Type::Unknown {
         Ok(())
@@ -293,12 +369,39 @@ fn merge_types(left: Type, right: Type) -> Type {
     }
 }
 
+fn merge_scopes(
+    left: &[HashMap<String, Type>],
+    right: &[HashMap<String, Type>],
+) -> Vec<HashMap<String, Type>> {
+    left.iter()
+        .zip(right)
+        .map(|(left_scope, right_scope)| {
+            left_scope
+                .iter()
+                .filter_map(|(name, left_type)| {
+                    right_scope.get(name).map(|right_type| {
+                        (
+                            name.clone(),
+                            if left_type == right_type {
+                                left_type.clone()
+                            } else {
+                                Type::Unknown
+                            },
+                        )
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
 fn always_returns(statements: &[Statement]) -> bool {
     statements.iter().any(statement_always_returns)
 }
 
 fn statement_always_returns(statement: &Statement) -> bool {
-    match statement {
+    match statement.kind() {
+        Statement::Located(_, statement) => statement_always_returns(statement),
         Statement::Return(_) => true,
         Statement::Block(body) => always_returns(body),
         Statement::If(_, then_branch, Some(else_branch)) => {
@@ -316,6 +419,7 @@ impl std::fmt::Display for Type {
             Type::String => write!(formatter, "string"),
             Type::Unit => write!(formatter, "unit"),
             Type::Unknown => write!(formatter, "unknown"),
+            Type::Module(name) => write!(formatter, "module {name}"),
             Type::Function(params, result) => {
                 write!(formatter, "function(")?;
                 for (index, parameter) in params.iter().enumerate() {

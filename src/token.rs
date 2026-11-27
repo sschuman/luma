@@ -2,6 +2,8 @@
 pub enum Token {
     Let,
     Fn,
+    Import,
+    From,
     If,
     Elif,
     Else,
@@ -30,6 +32,7 @@ pub enum Token {
     RightParen,
     Comma,
     Colon,
+    Dot,
     Newline,
     Indent,
     Dedent,

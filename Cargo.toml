@@ -2,6 +2,12 @@
 name = "luma"
 version = "0.1.0"
 edition = "2024"
+description = "A Python-inspired language with a bytecode VM and Cranelift native compilation"
+license = "MIT"
+repository = "https://github.com/sschuman/luma"
+readme = "README.md"
+keywords = ["programming-language", "interpreter", "compiler", "jit"]
+categories = ["compilers", "command-line-utilities"]
 
 [dependencies]
 cranelift-codegen = "0.138.0"
